@@ -20,34 +20,13 @@ extension MQTTConnection {
         to subscriptions: [MQTTSubscribeInfo],
         process: (MQTTSubscription) async throws -> Value
     ) async throws -> Value {
-        try await self.subscribe(to: subscriptions) { subscription, _ in
-            try await process(subscription)
+        var (subscriptionInfo, stream) = try await self.subscribe(to: subscriptions.map { .init(topicFilter: $0.topicFilter, qos: $0.qos) })
+        if let subAckPacket = subscriptionInfo.subAckPacket {
+            stream.setSuback(.v3_1_1(.init(returnCodes: subAckPacket.reasons.compactMap { .init(rawValue: $0.rawValue) })))
         }
-    }
-
-    /// Subscribe to a destination.
-    ///
-    /// The subscription is automatically unsubscribed when the `process` closure returns or throws.
-    ///
-    /// - Parameters:
-    ///   - subscriptions: Array of ``MQTTSubscribeInfo`` defining the subscriptions.
-    ///   - process: Closure where messages received from the subscription are processed.
-    ///     The closure receives a ``MQTTSubscription`` `AsyncSequence` to listen for messages.
-    ///     The closure also receives an optional ``MQTTSuback`` containing the SUBACK packet details.
-    ///     If it's `nil`, it means that no new subscription was opened with the server,
-    ///     and instead a previously existing subscription with the same topic filters is being used.
-    @inlinable
-    public nonisolated func subscribe<Value>(
-        to subscriptions: [MQTTSubscribeInfo],
-        process: (MQTTSubscription, MQTTSuback?) async throws -> Value
-    ) async throws -> Value {
-        let (subscriptionInfo, stream) = try await self.subscribe(to: subscriptions.map { .init(topicFilter: $0.topicFilter, qos: $0.qos) })
         let value: Value
         do {
-            value = try await process(
-                stream,
-                subscriptionInfo.subAckPacket.map { .init(returnCodes: $0.reasons.compactMap { .init(rawValue: $0.rawValue) }) }
-            )
+            value = try await process(stream)
             try Task.checkCancellation()
         } catch {
             // call unsubscribe in unstructured Task to avoid it being cancelled
@@ -116,39 +95,13 @@ extension MQTTConnection.V5 {
         unsubscribeProperties: MQTTProperties = .init(),
         process: (MQTTSubscription) async throws -> Value
     ) async throws -> Value {
-        try await self.subscribe(
-            to: subscriptions,
-            subscribeProperties: subscribeProperties,
-            unsubscribeProperties: unsubscribeProperties
-        ) { subscription, _ in
-            try await process(subscription)
+        var (subscriptionInfo, stream) = try await self.connection.subscribe(to: subscriptions, properties: subscribeProperties)
+        if let subAckPacket = subscriptionInfo.subAckPacket {
+            stream.setSuback(.v5_0(MQTTSubackV5(reasons: subAckPacket.reasons, properties: subAckPacket.properties)))
         }
-    }
-
-    /// Subscribe to a destination.
-    ///
-    /// The subscription is automatically unsubscribed when the `process` closure returns or throws.
-    ///
-    /// - Parameters:
-    ///   - subscriptions: Array of ``MQTTSubscribeInfoV5`` defining the subscriptions.
-    ///   - subscribeProperties: Properties to attach to the subscribe packet.
-    ///   - unsubscribeProperties: Properties to attach to the unsubscribe packet.
-    ///   - process: Closure where messages received from the subscription are processed.
-    ///     The closure receives a ``MQTTSubscription`` `AsyncSequence` to listen for messages.
-    ///     The closure also receives an optional ``MQTTSubackV5`` containing the SUBACK packet details.
-    ///     If it's `nil`, it means that no new subscription was opened with the server,
-    ///     and instead a previously existing subscription with the same topic filters is being used.
-    @inlinable
-    public nonisolated func subscribe<Value>(
-        to subscriptions: [MQTTSubscribeInfoV5],
-        subscribeProperties: MQTTProperties = .init(),
-        unsubscribeProperties: MQTTProperties = .init(),
-        process: (MQTTSubscription, MQTTSubackV5?) async throws -> Value
-    ) async throws -> Value {
-        let (subscriptionInfo, stream) = try await self.connection.subscribe(to: subscriptions, properties: subscribeProperties)
         let value: Value
         do {
-            value = try await process(stream, subscriptionInfo.subAckPacket.map { .init(reasons: $0.reasons, properties: $0.properties) })
+            value = try await process(stream)
             try Task.checkCancellation()
         } catch {
             // call unsubscribe in unstructured Task to avoid it being cancelled

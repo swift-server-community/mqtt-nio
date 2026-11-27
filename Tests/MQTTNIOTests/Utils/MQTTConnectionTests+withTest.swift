@@ -137,7 +137,8 @@ func withTestSubscription(
             type: .SUBACK,
             packetId: subscribePacket.packetId,
             reasons: subscribeInfos.map { _ in .success },
-            properties: .init()
+            properties: .init(),
+            version: .v3_1_1
         )
         try await channel.writeInboundPacket(suback, version: .v3_1_1)
 
@@ -152,7 +153,8 @@ func withTestSubscription(
             type: .UNSUBACK,
             packetId: unsubscribePacket.packetId,
             reasons: subscribeInfos.map { _ in .success },
-            properties: .init()
+            properties: .init(),
+            version: .v3_1_1
         )
         try await channel.writeInboundPacket(unsuback, version: .v3_1_1)
     }
@@ -201,7 +203,8 @@ func withTestV5Subscription(
             type: .SUBACK,
             packetId: subscribePacket.packetId,
             reasons: subscribeInfos.map { _ in .success },
-            properties: .init()
+            properties: .init(),
+            version: .v5_0
         )
         try await channel.writeInboundPacket(suback, version: .v5_0)
 
@@ -216,7 +219,8 @@ func withTestV5Subscription(
             type: .UNSUBACK,
             packetId: unsubscribePacket.packetId,
             reasons: subscribeInfos.map { _ in .success },
-            properties: .init()
+            properties: .init(),
+            version: .v5_0
         )
         try await channel.writeInboundPacket(unsuback, version: .v5_0)
     }
@@ -268,7 +272,8 @@ func withTestSessionSubscriptions(
                 type: .SUBACK,
                 packetId: subscribePacket.packetId,
                 reasons: subscribePacket.subscriptions.map { _ in .success },
-                properties: .init()
+                properties: .init(),
+                version: .v3_1_1
             )
             try await channel.writeInboundPacket(suback, version: .v3_1_1)
         }
@@ -284,7 +289,8 @@ func withTestSessionSubscriptions(
                 type: .UNSUBACK,
                 packetId: unsubscribePacket.packetId,
                 reasons: unsubscribePacket.subscriptions.map { _ in .success },
-                properties: .init()
+                properties: .init(),
+                version: .v3_1_1
             )
             try await channel.writeInboundPacket(unsuback, version: .v3_1_1)
         }
