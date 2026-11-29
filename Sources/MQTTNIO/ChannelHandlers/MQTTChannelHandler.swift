@@ -327,9 +327,7 @@ final class MQTTChannelHandler: ChannelDuplexHandler {
                 switch result {
                 case .success(let receivedPacket):
                     guard let subAckPacket = receivedPacket as? MQTTSubAckPacket else {
-                        promise.fail(MQTTError.unexpectedPacket)
-                        self.session.subscriptions.removeSubscription(id: subscriptionID)
-                        return
+                        preconditionFailure("Already checked this is a SUBACK previously")
                     }
                     guard subAckPacket.reasons.count == packet.subscriptions.count else {
                         self.session.subscriptions.removeSubscription(id: subscriptionID)
