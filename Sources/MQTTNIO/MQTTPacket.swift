@@ -527,18 +527,32 @@ struct MQTTPubAckPacket: MQTTPacket {
     }
 }
 
+@usableFromInline
 struct MQTTSubAckPacket: MQTTPacket {
+    @usableFromInline
     var description: String { "ACK \(self.type)" }
     let type: MQTTPacketType
     let packetId: UInt16
+    @usableFromInline
     let reasons: [MQTTReasonCode]
+    @usableFromInline
     let properties: MQTTProperties
 
-    init(type: MQTTPacketType, packetId: UInt16, reasons: [MQTTReasonCode], properties: MQTTProperties = .init()) {
+    @usableFromInline
+    let version: MQTTConnectionConfiguration.Version
+
+    init(
+        type: MQTTPacketType,
+        packetId: UInt16,
+        reasons: [MQTTReasonCode],
+        properties: MQTTProperties = .init(),
+        version: MQTTConnectionConfiguration.Version
+    ) {
         self.type = type
         self.packetId = packetId
         self.reasons = reasons
         self.properties = properties
+        self.version = version
     }
 
     func write(version: MQTTConnectionConfiguration.Version, to byteBuffer: inout ByteBuffer) throws {
@@ -571,7 +585,7 @@ struct MQTTSubAckPacket: MQTTPacket {
                 return reason
             }
         }
-        return MQTTSubAckPacket(type: packet.type, packetId: packetId, reasons: reasons ?? [], properties: properties)
+        return MQTTSubAckPacket(type: packet.type, packetId: packetId, reasons: reasons ?? [], properties: properties, version: version)
     }
 
     func packetSize(version: MQTTConnectionConfiguration.Version) -> Int {

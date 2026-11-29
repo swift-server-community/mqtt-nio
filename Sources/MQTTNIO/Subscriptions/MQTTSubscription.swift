@@ -11,6 +11,11 @@ public struct MQTTSubscription: AsyncSequence, Sendable {
     /// The type that the sequence produces.
     public typealias Element = MQTTPublishInfo
 
+    /// Contains the optional SUBACK packet details, depending on the MQTT version of the subscription.
+    /// If it's `nil`, it means that no new subscription was opened with the server,
+    /// and instead a previously existing subscription with the same topic filters is being used.
+    public fileprivate(set) var suback: SubackVersion?
+
     @usableFromInline
     typealias BaseAsyncSequence = AsyncThrowingStream<Element, any Error>
     typealias Continuation = BaseAsyncSequence.Continuation
@@ -48,3 +53,16 @@ public struct MQTTSubscription: AsyncSequence, Sendable {
 
 @available(*, unavailable)
 extension MQTTSubscription.AsyncIterator: Sendable {}
+
+extension MQTTSubscription {
+    /// Represents the MQTT version-specific details of a SUBACK packet for the subscription.
+    public enum SubackVersion: Sendable {
+        case v3_1_1(MQTTSuback)
+        case v5_0(MQTTSubackV5)
+    }
+
+    @usableFromInline
+    mutating func setSuback(_ value: SubackVersion) {
+        self.suback = value
+    }
+}
