@@ -934,9 +934,10 @@ public final actor MQTTConnection: Sendable {
         }
 
         for property in connack.properties.properties {
-            // alter pingreq interval based on session expiry returned from server
-            if case .serverKeepAlive(let keepAliveInterval) = property {
-                let pingTimeout = TimeAmount.seconds(max(Int64(keepAliveInterval - 5), 5))
+            // alter pingreq interval based on keep alive returned from server. The server allows
+            // one and a half times the keep alive, so no extra margin is needed. 0 disables keep alive.
+            if case .serverKeepAlive(let keepAliveInterval) = property, keepAliveInterval > 0 {
+                let pingTimeout = TimeAmount.seconds(Int64(keepAliveInterval))
                 self.channelHandler.updatePingreqTimeout(pingTimeout)
             }
             // client identifier
