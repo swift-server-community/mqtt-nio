@@ -71,6 +71,60 @@ struct MQTTConnectionTests {
         _ = await connection.closeAndCleanup(sendDisconnect: false)
     }
 
+    @Test("CONNACK properties are available on the connection")
+    func connackPropertiesAvailable() async throws {
+        let properties: MQTTProperties = [.receiveMaximum(1), .maximumPacketSize(4096), .userProperty("region", "test")]
+        try await withTestMQTTServer(configuration: .init(versionConfiguration: .v5_0()), connackProperties: properties) { connection in
+            #expect(await connection.connackProperties == properties)
+        } server: { _ in
+        }
+    }
+
+    @Test("MQTT 3.1.1 connection has no CONNACK properties")
+    func connackPropertiesEmptyForV311() async throws {
+        try await withTestMQTTServer { connection in
+            #expect(await connection.connackProperties.count == 0)
+        } server: { _ in
+        }
+    }
+
+    @Test("CONNACK properties are only stored after a successful CONNACK", arguments: [false, true])
+    func connackPropertiesOnlySetAfterSuccess(refused: Bool) async throws {
+        let clientID = "connack-properties-test"
+        let channel = NIOAsyncTestingChannel()
+        let connection = try await MQTTConnection.setupChannelAndConnect(
+            channel,
+            configuration: .init(versionConfiguration: .v5_0()),
+            session: .init(clientID: clientID, logger: Logger.current)
+        )
+        #expect(await connection.connackProperties.count == 0)
+        async let connect: Bool = connection.sendConnect(clientID: clientID, cleanSession: true)
+
+        _ = try await channel.waitForOutboundPacket()
+        let connack = MQTTConnAckPacket(
+            returnCode: refused ? MQTTReasonCode.notAuthorized.rawValue : 0,
+            acknowledgeFlags: 0,
+            properties: [.receiveMaximum(2)]
+        )
+        try await channel.writeInboundPacket(connack, version: .v5_0)
+
+        if refused {
+            do {
+                _ = try await connect
+                Issue.record("Expected the broker to refuse the connection")
+            } catch let MQTTError.reasonError(ack) {
+                #expect(ack.reason == .notAuthorized)
+                #expect(ack.properties == connack.properties)
+            }
+            #expect(await connection.connackProperties.count == 0)
+        } else {
+            let sessionPresent = try await connect
+            #expect(sessionPresent == false)
+            #expect(await connection.connackProperties == connack.properties)
+        }
+        _ = await connection.closeAndCleanup(sendDisconnect: false)
+    }
+
     @Test
     func testPublishQoS0ClientToServer() async throws {
         try await withTestMQTTServer { connection in
