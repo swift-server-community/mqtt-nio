@@ -20,7 +20,10 @@ extension MQTTConnection {
         to subscriptions: [MQTTSubscribeInfo],
         process: (MQTTSubscription) async throws -> Value
     ) async throws -> Value {
-        let (id, stream) = try await self.subscribe(to: subscriptions.map { .init(topicFilter: $0.topicFilter, qos: $0.qos) })
+        var (subscriptionInfo, stream) = try await self.subscribe(to: subscriptions.map { .init(topicFilter: $0.topicFilter, qos: $0.qos) })
+        if let subAckPacket = subscriptionInfo.subAckPacket {
+            stream.setSuback(.v3_1_1(.init(returnCodes: subAckPacket.reasons.compactMap { .init(rawValue: $0.rawValue) })))
+        }
         let value: Value
         do {
             value = try await process(stream)
@@ -28,13 +31,13 @@ extension MQTTConnection {
         } catch {
             // call unsubscribe in unstructured Task to avoid it being cancelled
             _ = await Task {
-                try await self.unsubscribe(id: id)
+                try await self.unsubscribe(id: subscriptionInfo.id)
             }.result
             throw error
         }
         // call unsubscribe in unstructured Task to avoid it being cancelled
         _ = try await Task {
-            try await self.unsubscribe(id: id)
+            try await self.unsubscribe(id: subscriptionInfo.id)
         }.value
         return value
     }
@@ -43,13 +46,13 @@ extension MQTTConnection {
     func subscribe(
         to subscriptions: [MQTTSubscribeInfoV5],
         properties: MQTTProperties = .init()
-    ) async throws -> (UInt32, MQTTSubscription) {
+    ) async throws -> (SubscriptionInfo, MQTTSubscription) {
         let (stream, streamContinuation) = MQTTSubscription.makeStream()
         if Task.isCancelled {
             throw MQTTError.cancelled
         }
         let packet = MQTTSubscribePacket(subscriptions: subscriptions, properties: properties, packetId: self.updatePacketId())
-        let subscriptionID: UInt32 = try await withCheckedThrowingContinuation { continuation in
+        let subscriptionInfo = try await withCheckedThrowingContinuation { continuation in
             self.channelHandler.subscribe(
                 streamContinuation: streamContinuation,
                 packet: packet,
@@ -57,7 +60,7 @@ extension MQTTConnection {
                 requestID: Self.requestIDGenerator.next()
             )
         }
-        return (subscriptionID, stream)
+        return (subscriptionInfo, stream)
     }
 
     @usableFromInline
@@ -92,7 +95,10 @@ extension MQTTConnection.V5 {
         unsubscribeProperties: MQTTProperties = .init(),
         process: (MQTTSubscription) async throws -> Value
     ) async throws -> Value {
-        let (id, stream) = try await self.connection.subscribe(to: subscriptions, properties: subscribeProperties)
+        var (subscriptionInfo, stream) = try await self.connection.subscribe(to: subscriptions, properties: subscribeProperties)
+        if let subAckPacket = subscriptionInfo.subAckPacket {
+            stream.setSuback(.v5_0(MQTTSubackV5(reasons: subAckPacket.reasons, properties: subAckPacket.properties)))
+        }
         let value: Value
         do {
             value = try await process(stream)
@@ -100,13 +106,13 @@ extension MQTTConnection.V5 {
         } catch {
             // call unsubscribe in unstructured Task to avoid it being cancelled
             _ = await Task {
-                try await self.connection.unsubscribe(id: id, properties: unsubscribeProperties)
+                try await self.connection.unsubscribe(id: subscriptionInfo.id, properties: unsubscribeProperties)
             }.result
             throw error
         }
         // call unsubscribe in unstructured Task to avoid it being cancelled
         _ = try await Task {
-            try await self.connection.unsubscribe(id: id, properties: unsubscribeProperties)
+            try await self.connection.unsubscribe(id: subscriptionInfo.id, properties: unsubscribeProperties)
         }.value
         return value
     }

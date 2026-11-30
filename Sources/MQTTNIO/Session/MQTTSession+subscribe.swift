@@ -26,12 +26,20 @@ extension MQTTSession {
         unsubscribeProperties: MQTTProperties = .init(),
         process: (MQTTSubscription) async throws -> Value
     ) async throws -> Value {
-        let (id, subscribeStream, stream) = try self.subscribe(to: subscriptions, properties: subscribeProperties)
+        var (id, subscribeStream, stream) = try self.subscribe(to: subscriptions, properties: subscribeProperties)
         let status = try await subscribeStream.first { _ in true }
         // don't defer unsubscribe until we are sure we have actually subscribed
         defer { self.subscriptionsQueueContinuation.yield(.unsubscribe(.init(id: id, properties: unsubscribeProperties))) }
         // if stream returns nil task must have been cancelled
-        guard status != nil else { throw CancellationError() }
+        guard let status else { throw CancellationError() }
+        if let subAckPacket = status.subAckPacket {
+            switch subAckPacket.version {
+            case .v3_1_1:
+                stream.setSuback(.v3_1_1(.init(returnCodes: subAckPacket.reasons.compactMap { .init(rawValue: $0.rawValue) })))
+            case .v5_0:
+                stream.setSuback(.v5_0(MQTTSubackV5(reasons: subAckPacket.reasons, properties: subAckPacket.properties)))
+            }
+        }
         return try await process(stream)
     }
 
