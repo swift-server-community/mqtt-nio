@@ -85,25 +85,29 @@ struct MQTTConnectionTests {
             session: .init(clientID: clientID, logger: Logger.current)
         )
         #expect(await connection.connackProperties.count == 0)
-        let properties: MQTTProperties = [.receiveMaximum(2)]
-        let connect = Task { try await connection.sendConnect(clientID: clientID, cleanSession: true) }
+        async let connect: Bool = connection.sendConnect(clientID: clientID, cleanSession: true)
+
         _ = try await channel.waitForOutboundPacket()
-        try await channel.writeInboundPacket(
-            MQTTConnAckPacket(
-                returnCode: refused ? MQTTReasonCode.notAuthorized.rawValue : 0,
-                acknowledgeFlags: 0,
-                properties: properties
-            ),
-            version: .v5_0
+        let connack = MQTTConnAckPacket(
+            returnCode: refused ? MQTTReasonCode.notAuthorized.rawValue : 0,
+            acknowledgeFlags: 0,
+            properties: [.receiveMaximum(2)]
         )
+        try await channel.writeInboundPacket(connack, version: .v5_0)
+
         if refused {
-            await #expect(throws: MQTTError.reasonError(.init(reason: .notAuthorized, properties: properties))) {
-                try await connect.value
+            do {
+                _ = try await connect
+                Issue.record("Expected the broker to refuse the connection")
+            } catch let MQTTError.reasonError(ack) {
+                #expect(ack.reason == .notAuthorized)
+                #expect(ack.properties == connack.properties)
             }
             #expect(await connection.connackProperties.count == 0)
         } else {
-            #expect(try await connect.value == false)
-            #expect(await connection.connackProperties == properties)
+            let sessionPresent = try await connect
+            #expect(sessionPresent == false)
+            #expect(await connection.connackProperties == connack.properties)
         }
         _ = await connection.closeAndCleanup(sendDisconnect: false)
     }
